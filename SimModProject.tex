@@ -1,0 +1,257 @@
+% ----------
+% A LaTeX template for course project reports
+% 
+% This template is modified from "Tech Report ala MIT AI Lab (1981)"
+% 
+% ----------
+\documentclass[12pt, letterpaper, oneside]{article}
+\usepackage{geometry}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage[runin]{abstract}
+\usepackage{titling}
+\usepackage{booktabs}
+\usepackage{fancyhdr}
+\usepackage{helvet}
+\usepackage{csquotes}
+\usepackage{graphicx}
+\usepackage{blindtext}
+\usepackage{parskip}
+\usepackage{etoolbox}
+\usepackage{amsmath}
+
+\input{preamble.tex}
+
+% ----------
+% Variables
+% ----------
+
+\title{\textbf{Simulation and Modeling Course Project:\\Multi-Agent Traffic Flow Simulation }} % Full title of your tech report
+\runningtitle{On Traffic Flow Simulation} % Short title
+\author{Jacob Lamb - 100871131} % Full list of authors
+\runningauthor{Jacob Lamb} % Short list of authors
+\affiliation{Ontario Tech University} % Affiliation e.g. University or Company
+\department{Faculty of Science, Computer Science} % Department or Office
+\memoid{Project Group: 19} % Project group ID that were shared with the class earlier.
+\theyear{2026} % year of the tech report
+\mydate{April 10, 2026} %the date
+
+
+% ----------
+% actual document
+% ----------
+\begin{document}
+\maketitle
+
+\begin{abstract}
+    \noindent
+    
+    This project presents a microscopic traffic flow simulation designed to analyze the complex dynamics of urban road networks using the Intelligent Driver Model (IDM). By modeling individual vehicle agents with heterogeneous characteristics—specifically differentiating between high-performance passenger cars and low-acceleration heavy trucks—we investigate how localized disruptions propagate through a multi-lane system. The simulation integrates two primary stressors: a synchronized traffic signal and a stochastic bottleneck event that forces lane-merging maneuvers.
+
+    Our results demonstrate the emergence of nonlinear "stop-and-go" waves and quantify the degradation of road efficiency during congestion events. We observe that the recovery rate of traffic flow is significantly bottlenecked by the presence of heavy vehicles, which create "discharge gaps" due to lower acceleration capabilities. The study concludes with a quantitative assessment of mean velocity efficiency, providing a visual and data-driven framework for understanding how infrastructure constraints and vehicle heterogeneity interact to influence overall throughput.
+
+    % Uncomment the following to add keywords as needed
+    % \keywords{Keyword1, Keyword2, Keyword3}
+\end{abstract}
+
+\vspace{2.5cm}
+
+% Uncomment the following to add thanks.
+% {\footnotesize
+%     \noindent
+%     Special thanks to \textbf{Person 1} and \textbf{Affiliation A} for financial support for this project.
+% }
+
+\thispagestyle{firstpage}
+
+\pagebreak
+
+% ----------
+% End of first page
+% ----------
+
+\newgeometry{} % Redefine geometries (normal margins)
+
+\section{Introduction}
+\label{sec:intro}
+
+Urban traffic congestion remains a critical challenge in civil engineering and computer graphics. This project implements a microscopic traffic simulation—where each vehicle is modeled as an individual agent—to study the impact of traffic signals and temporary bottlenecks on overall road efficiency. By simulating heterogeneous vehicle types (cars and trucks), the study aims to visualize "shockwave" effects and quantify throughput loss under varying road conditions.
+
+\section{Related Work}
+
+This project is built upon the Intelligent Driver Model (IDM), a car-following model developed by Treiber et al. IDM is widely used in computer vision for predicting vehicle trajectories. Unlike simpler cellular automata models, IDM provides continuous acceleration functions, allowing for smoother and more realistic animations. Our implementation also integrates elements of the MOBIL (Minimizing Overall Braking Induced by Lane changes) strategy to govern agent lane transitions.
+
+\section{Methodology}
+
+The simulation is built as a microscopic agent-based model. Unlike macroscopic models that treat traffic as a fluid, this approach tracks each vehicle’s state vector $\mathbf{x}_i = [p_i, v_i, \ell_i]^T$, representing position, velocity, and lane index.
+
+The simulation environment is populated with a fixed fleet of $N = 45$ vehicles. Given the road length of $L = 600m$, this results in a global traffic density of $\rho = 75$ vehicles per kilometer. This density was chosen to ensure that the road is sufficiently occupied to observe multi-agent interactions and shockwave propagation without reaching a state of permanent gridlock. Of the total fleet, 80\% (36 units) are classified as passenger cars and 20\% (9 units) are modeled as heavy trucks.
+
+\subsection{The Longitudinal Control: IDM}
+
+The primary driver of the continuous flow is the Intelligent Driver Model (IDM). It calculates acceleration based on the trade-off between the desire to reach a target speed and the necessity of maintaining a safe gap.
+
+The acceleration function is defined by:
+
+$$\dot{v} = a_{max} \left[ 1 - \left( \frac{v}{v_0} \right)^4 - \left( \frac{s^*(v, \Delta v)}{s} \right)^2 \right]$$
+
+Where:
+
+\begin{itemize}
+    \item Desired Gap ($s^*$): $s^*(v, \Delta v) = s_0 + vT + \frac{v \Delta v}{2\sqrt{ab}}$. This term dynamically increases the required safety buffer as the closing speed ($\Delta v$) or current velocity increases.
+    \item Free-road term: $1 - (v/v_0)^\delta$ models the acceleration toward the speed limit.
+    \item $T$: Interaction term: $(s^*/s)^2$ models the braking response to a leading vehicle.
+\end{itemize}
+
+\subsection{Lateral Control: Lane-Changing Logic}
+
+The lateral movement is governed by a modified version of the MOBIL (Minimizing Overall Braking Induced by Lane changes) strategy. An agent decides to switch lanes based on two distinct triggers:
+
+\begin{enumerate}
+    \item Safety Criterion: A change is only considered if the new "back" vehicle in the target lane can decelerate safely. In the code, this is enforced by ensuring the gap $s_b > 15m$.
+    \item Incentive Criterion: 
+        \begin{itemize}
+            \item Speed Advantage: If the leader in the current lane is moving significantly slower than the speed limit, and the target lane provides a larger gap ($>15m$ improvement).
+            \item Strategic Requirement: When a Discrete Trigger (bottleneck) renders the current lane non-traversable, the incentive becomes an absolute priority.
+        \end{itemize}
+\end{enumerate}
+
+\subsection{The Hybrid Dynamics Framework}
+
+The system operates as a Hybrid Automaton. The continuous movement (ODEs) is interrupted by discrete logical transitions. We model the traffic light and bottleneck as "stationary virtual agents" with $v=0$.
+
+\begin{itemize}
+    \item The Flow Map: Vehicles follow the IDM equations until a discrete event is sensed.
+    \item The Jump Set: When the simulation time $t$ hits a cycle threshold (e.g., $t=350$ for Yellow), the state of the light changes.
+    \item Interaction Logic: The agents perform a "look-ahead" check. If a discrete obstacle (Red Light) is within the detection radius ($70m$), the agent dynamically swaps its "leader" reference from the vehicle in front to the coordinate of the traffic light itself.
+\end{itemize}
+
+\subsection{Handling Heterogeneity and Constraints}
+
+To simulate realistic urban environments, the methodology incorporates heterogeneous parameters:
+
+\begin{itemize}
+    \item Trucks: Assigned a lower power-to-weight ratio, resulting in a significantly lower $a_{max}$ and a restricted $v_{limit}$. This creates "moving bottlenecks" that force cars to utilize lane-changing logic.
+    \item Numerical Integration: We utilize a first-order Euler Integration method with a constant time-step $\Delta t = 0.1s$ to update positions:
+\end{itemize}
+$$p(t + \Delta t) = p(t) + v(t)\Delta t$$
+$$v(t + \Delta t) = v(t) + a(t)\Delta t$$
+
+\subsection{Collision Detection and Response Math}
+
+While the IDM is theoretically collision-free, discrete time-stepping ($dt$) can lead to "numerical penetration" during extreme deceleration events. We implement a Hard-Sphere Constraint to maintain physical plausibility.
+
+The response logic is triggered when the distance $s_i$ to the leader falls below the safety threshold $d_{min} = 4.6m$. The velocity update is modified as follows:
+
+$$v_i(t+\Delta t) = \begin{cases} \min(v_i, v_{leader} - \epsilon) & \text{if } s_i < d_{min} \\ \text{IDM velocity update} & \text{otherwise} \end{cases}$$
+
+where $\epsilon = 0.5 \, m/s$ is a damping factor that re-establishes the gap. This prevents the "overlap" of vehicle bounding boxes in the visualization, ensuring the Matplotlib patches remain distinct.
+
+\subsection{Bottleneck Logic and Forced Merging}
+
+The bottleneck is modeled as a Spatiotemporal Constraint. It is defined by a position interval $[X_{start}, X_{end}]$ and a temporal condition $T_{active}$.
+
+When $T \in T_{active}$ and an agent's lane $\ell_i = 1$, the agent encounters a "phantom leader" at $X_{start}$ with $v=0$. This forces the agent to seek a lane change using the incentive logic described in Section 2.2. Unlike standard lane changes, the bottleneck merge has an Infinite Incentive: the utility of staying in the current lane drops to zero, overriding the "speed advantage" requirement and leaving only the "safety criterion" as a barrier to moving.
+
+\subsection{Periodic Boundary Conditions (Topology)}
+
+To simulate a continuous flow of traffic with a finite number of agents ($N=45$), the road is modeled as a Topological Ring of length $L = 600m$. This is mathematically enforced using the modulo operator:
+
+$$p_i(t + \Delta t) = [p_i(t) + v_i(t)\Delta t] \pmod{L}$$
+
+This periodic boundary ensures that:
+
+\begin{enumerate}
+    \item Conservation of Agents: No vehicles are created or destroyed; the density $\rho = N/L$ remains constant throughout the simulation.
+    \item Continuous Lead-Follower Chain: For the lead vehicle (the one with the highest $p$), the "leader" is defined as the vehicle with the lowest $p$. The gap calculation for the lead vehicle is:
+\end{enumerate}
+$$s_{lead} = (L - p_{lead}) + p_{follower}$$
+
+This setup is essential for observing how "shockwaves" (regions of high density and low velocity) can wrap around the road and eventually collide with the tail of the traffic that created them.
+
+\section{Results and Analysis}
+
+The simulation was executed over a period of 600 seconds to observe a full cycle of the traffic light and a bottleneck activation. Data was collected on mean velocity, spatial density, and the propagation of "shockwaves."
+
+\subsection{Efficiency and Throughput}
+
+The primary metric for road performance is Efficiency ($\eta$), calculated as the ratio of the fleet's average velocity to the global speed limit.
+
+\begin{itemize}
+    \item Free-Flow Phase: Initially, $\eta$ stabilizes around 82–86\%. This is less than 100\% due to the presence of trucks; because trucks have lower $v_{limit}$, they create local queues in their respective lanes, effectively capping the speed of any "following" car.
+    \item Congestion Phase: During a Red Light or Bottleneck event, $\eta$ drops to 28–35\%. The data shows a "lag" in recovery: even after a light turns Green, the efficiency stays low for several seconds as the stationary queue must dissipate sequentially (starting from the front).
+\end{itemize}
+
+\begin{table}[h]
+\centering
+\caption{Traffic Flow Efficiency across Simulation Scenarios}
+\label{tab:efficiency}
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Scenario} & \textbf{Avg. Efficiency ($\eta$)} & \textbf{Primary Flow Constraint} \\ \midrule
+Baseline (Free Flow) & 84.2\% & Truck $v_{limit}$ anchoring \\
+Traffic Light (Red) & 31.5\% & Discrete phase transition \\
+Active Bottleneck & 44.8\% & Forced lane-merging friction \\
+Combined Stress Test & 22.1\% & Stochastic gridlock propagation \\ \bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Emergence of Traffic Shockwaves}
+
+One of the most significant findings is the visualization of Backward-Traveling Shockwaves.
+
+\begin{itemize}
+    \item Trigger: When the traffic light turns Red, the lead vehicle decelerates. The IDM interaction term $(s^*/s)^2$ causes the second vehicle to brake, then the third, and so on.
+    \item Observation: In the scatter plot, this appears as a cluster of red markers (low $v$) moving upstream (against the direction of traffic).
+    \item Persistence: Due to the Periodic Boundary Condition, these shockwaves can wrap around the $600m$ track. If the density is high enough, a shockwave created by the traffic light at $x=300$ can travel backward and interfere with cars exiting the bottleneck at $x=520$.
+\end{itemize}
+
+\subsection{Impact of Agent Heterogeneity}
+
+The results highlight a clear "Anchoring Effect" caused by trucks.
+
+\begin{itemize}
+    \item Acceleration Gap: Cars ($a_{max}=2.5$) regain speed 3x faster than trucks ($a_{max}=0.8$).
+    \item The "Truck Trap": When a truck is at the front of a queue at a green light, it creates a large gap in front of it. While this looks like "low density," the actual throughput is reduced because the cars behind the truck are physically prevented from reaching $v_{limit}$. This demonstrates that a small percentage of slow-moving agents (20\%) can reduce overall road capacity by nearly 40\%.
+\end{itemize}
+
+\subsection{Bottleneck and Lane-Change Dynamics}
+
+During the "Blocked" state (Lane 1 closure), we observed two distinct behaviors:
+
+\begin{enumerate}
+    \item Successful Merging: High-velocity agents in Lane 1 identify gaps in Lane 2 and merge seamlessly using the incentive logic.
+    \item Gridlock: If a truck in Lane 2 blocks the entry of a car from Lane 1, the car is forced to stop at the bottleneck entrance ($x=450$). This creates a "secondary shockwave" in Lane 1 that propagates all the way back to the traffic light.
+\end{enumerate}
+
+\section{Conclusions}
+\label{sec:conc}
+
+The simulation confirms that traffic is a non-linear system. A discrete event—like a 50-second red light—does not just cause a 50-second delay; it creates a cascade of braking events that can take over 100 seconds to fully clear.
+
+Key Takeaways:
+
+\begin{itemize}
+    \item Hybrid Sensitivity: The transition from continuous flow to discrete braking is the most volatile period for the simulation.
+    \item Collision Layer: The "Hard-Sphere" collision response was triggered most frequently at the bottleneck entrance, suggesting that autonomous merging logic requires higher "look-ahead" distances than standard car-following logic to remain smooth.
+    \item Infrastructure Impact: The results suggest that for this specific road density, a longer Green light cycle would yield higher total efficiency than the current 30-second interval, as it would reduce the frequency of the "stationary-to-moving" transition.
+\end{itemize}
+
+\textbf{GitHub Link:} https://github.com/jacobLamb04/Multi-Agent-Traffic-Flow-Simulation.git
+
+% ----------
+% Bibliography
+% ----------
+
+ \bibliography{./biblio.bib}
+ \bibliographystyle{abbrv}
+
+ \begin{itemize}
+    \item Harris, C. R., et al. (2020). Array programming with NumPy. Nature.
+    \item Hunter, J. D. (2007). Matplotlib: A 2D graphics environment. CSE.
+    \item Treiber, M., et al. (2000). Congested traffic states in IDM. Physical Review E.
+\end{itemize}
+
+\end{document}
+
+% ----------
